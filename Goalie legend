@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Goalie Legend – Ultimate Arcade</title>
+<style>
+body { margin:0; background:#0a5c2d; color:white; font-family:Arial; text-align:center; user-select:none; overflow:hidden;}
+button { margin:5px; padding:8px 12px;}
+#menu, #results { display:none; }
+#game { width:380px; height:560px; margin:auto; border:4px solid white; background:linear-gradient(#1c8a3f,#0a5c2d); position:relative; overflow:hidden;}
+#goal { position:absolute; top:20px; width:100%; height:200px; border:3px solid white; }
+#goalie { position:absolute; bottom:80px; width:70px; height:20px; background:#1e90ff; border-radius:10px; transition:left 0.12s,bottom 0.12s; left:155px; }
+.ball { position:absolute; width:16px; height:16px; background:white; border-radius:50%; }
+#staminaBar { width:120px; height:10px; background:#444; margin:auto; }
+#stamina { height:100%; background:lime; width:100%; }
+#feedback { position:absolute; top:150px; width:100%; font-size:24px; font-weight:bold; text-shadow:2px 2px black; pointer-events:none; opacity:0; transition:opacity 0.2s;}
+.crowd { position:absolute; width:100%; height:60px; top:0; display:flex; justify-content:space-around; }
+.crowd div { width:6px; height:12px; background:yellow; border-radius:3px; animation:blink 0.5s infinite alternate; }
+@keyframes blink { from {opacity:0.2;} to {opacity:1;} }
+</style>
+</head>
+<body>
+<h1>🧤 GOALIE LEGEND</h1>
+
+<div id="menu">
+  <h2>Choose Mode</h2>
+  <button onclick="startGame('career')">🏆 Career Mode</button>
+  <button onclick="startGame('training')">🎯 Training</button>
+</div>
+
+<div id="gameUI">
+  <div>
+    Saves: <span id="saves">0</span> |
+    Goals: <span id="goals">0</span> |
+    Shots: <span id="shots">0</span> |
+    Save %: <span id="pct">100</span>% |
+    Round: <span id="round">1</span> |
+    XP: <span id="xp">0</span> |
+    Level: <span id="level">1</span>
+  </div>
+  <div id="staminaBar"><div id="stamina"></div></div>
+  <div id="game">
+    <div class="crowd"></div>
+    <div id="goal"></div>
+    <div id="goalie"></div>
+    <div id="feedback"></div>
+  </div>
+  <div>
+    <button onclick="dive(-90)">⬅️ Dive</button>
+    <button onclick="jump()">⬆️ Jump</button>
+    <button onclick="dive(90)">➡️ Dive</button>
+  </div>
+  <button onclick="backToMenu()">🔙 Menu</button>
+</div>
+
+<div id="results">
+  <h2 id="resultText"></h2>
+  <p>Saves: <span id="resSaves"></span></p>
+  <p>Goals: <span id="resGoals"></span></p>
+  <p>Save %: <span id="resPct"></span>%</p>
+  <p>XP Earned: <span id="resXP"></span></p>
+  <p>Unlocked Gloves: <span id="resGloves"></span></p>
+  <button onclick="backToMenu()">Play Again</button>
+</div>
+
+<audio id="cheer"><source src="https://www.soundjay.com/human/applause-01.mp3" type="audio/mpeg"></audio> 
+<audio id="boo"><source src="https://www.soundjay.com/human/boo-01.mp3" type="audio/mpeg"></audio>
+<audio id="streak"><source src="https://www.soundjay.com/button/beep-07.mp3" type="audio/mpeg"></audio>
+
+<script>
+// ===== Game State =====
+let saves=0, goals=0, shots=0, round=1, xp=0, level=1, stamina=100, gameMode='';
+let goaliePos=155, ballInterval, glovesUnlocked=[], ballSpeed=6, streak=0;
+
+// ===== Menu =====
+function startGame(mode){
+  gameMode=mode; document.getElementById('menu').style.display='none';
+  document.getElementById('gameUI').style.display='block'; resetGame();
+  if(gameMode==='career'){ballSpeed=6; streak=0;}
+  spawnBall();
+  regenStamina();
+}
+
+function backToMenu(){
+  document.getElementById('menu').style.display='block';
+  document.getElementById('gameUI').style.display='none';
+  document.getElementById('results').style.display='none';
+  clearInterval(ballInterval);
+}
+
+// ===== Reset =====
+function resetGame(){
+  saves=0; goals=0; shots=0; round=1; stamina=100; streak=0; glovesUnlocked=[];
+  updateStats(); updateStamina();
+}
+
+// ===== Controls =====
+function dive(angle){
+  if(stamina<10) return; stamina-=10; updateStamina();
+  let goalie=document.getElementById('goalie'); let offset=angle===-90?-70:70;
+  goalie.style.left=Math.min(Math.max(goaliePos+offset,0),310)+'px';
+  setTimeout(()=>{goalie.style.left=goaliePos+'px';},400);
+}
+
+function jump(){
+  if(stamina<5) return; stamina-=5; updateStamina();
+  let goalie=document.getElementById('goalie'); goalie.style.bottom='150px';
+  setTimeout(()=>{goalie.style.bottom='80px';},400);
+}
+
+function updateStamina(){document.getElementById('stamina').style.width=stamina+'%';}
+
+// ===== Stamina Regen =====
+function regenStamina(){
+  setInterval(()=>{
+    if(stamina<100) stamina+=1; updateStamina();
+  },300);
+}
+
+// ===== Ball Spawning =====
+function spawnBall(){
+  ballInterval=setInterval(()=>{
+    let ball=document.createElement('div'); ball.classList.add('ball');
+    ball.style.left=Math.random()*364+'px'; ball.style.top='220px';
+    let direction=(Math.random()*2-1)*2; // curve: -2 to +2 px per tick
+    let speed=ballSpeed+Math.random()*2;
+    document.getElementById('game').appendChild(ball);
+
+    let fall=setInterval(()=>{
+      let top=parseFloat(ball.style.top), left=parseFloat(ball.style.left);
+      if(top>=540){ checkSave(ball,left); clearInterval(fall); ball.remove(); }
+      else{ ball.style.top=(top+speed)+'px'; ball.style.left=(left+direction)+'px'; }
+    },30);
+  },1400);
+}
+
+// ===== Save Check =====
+function checkSave(ball,ballLeft){
+  let goalie=document.getElementById('goalie'), gLeft=parseFloat(goalie.style.left||goaliePos);
+  if(ballLeft+8>gLeft && ballLeft<gLeft+70){
+    saves++; if(gameMode==='career'){xp+=5; streak++; if(streak%5===0) document.getElementById('streak').play();}
+    document.getElementById('cheer').play(); showFeedback(streak>=5?'SUPER SAVE!':'SAVED!');
+  } else { goals++; streak=0; document.getElementById('boo').play(); showFeedback('GOAL!'); }
+  shots++; updateStats();
+  if(gameMode==='career' && shots%10===0) nextRound();
+}
+
+// ===== Stats & Level =====
+function updateStats(){
+  document.getElementById('saves').textContent=saves;
+  document.getElementById('goals').textContent=goals;
+  document.getElementById('shots').textContent=shots;
+  document.getElementById('pct').textContent=shots?Math.round((saves/shots)*100):100;
+  document.getElementById('xp').textContent=xp;
+  if(gameMode==='career') updateLevel();
+}
+
+function updateLevel(){
+  let newLevel=Math.floor(xp/50)+1;
+  if(newLevel>level){ level=newLevel; document.getElementById('level').textContent=level; unlockGloves(); }
+}
+
+function unlockGloves(){
+  let glove=`Gloves Lvl ${level}`;
+  if(!glovesUnlocked.includes(glove)) glovesUnlocked.push(glove);
+}
+
+// ===== Rounds =====
+function nextRound(){
+  round++; document.getElementById('round').textContent=round; ballSpeed+=1;
+  clearInterval(ballInterval);
+  if(round>5) endGame(); else spawnBall();
+}
+
+// ===== Feedback =====
+function showFeedback(text){ let fb=document.getElementById('feedback'); fb.textContent=text; fb.style.opacity=1;
+  setTimeout(()=>{fb.style.opacity=0;},600);
+}
+
+// ===== End Game =====
+function endGame(){
+  clearInterval(ballInterval);
+  document.getElementById('gameUI').style.display='none';
+  document.getElementById('results').style.display='block';
+  document.getElementById('resultText').textContent='🏁 Game Over!';
+  document.getElementById('resSaves').textContent=saves;
+  document.getElementById('resGoals').textContent=goals;
+  document.getElementById('resPct').textContent=shots?Math.round((saves/shots)*100):100;
+  document.getElementById('resXP').textContent=xp;
+  document.getElementById('resGloves').textContent=glovesUnlocked.join(',')||'None';
+}
+</script>
+</body>
+</html>
